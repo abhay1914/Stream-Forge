@@ -1,14 +1,13 @@
-
 import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.routes import router
 from backend.app.engine.worker import EventWorker
-from backend.app.engine.metrics import get_prometheus_metrics
 from backend.app.storage.repository import EventRepository
 
 
@@ -18,6 +17,20 @@ logger = logging.getLogger(__name__)
 PROCESSING_INTERVAL_SECONDS = float(
     os.getenv("PROCESSING_INTERVAL_SECONDS", "5")
 )
+
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+
+def _get_cors_origins() -> list[str]:
+    raw_origins = os.getenv("CORS_ORIGINS", "")
+    if not raw_origins.strip():
+        return DEFAULT_CORS_ORIGINS
+    return [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 
 
 async def background_worker():
@@ -67,6 +80,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_get_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
+)
+
 app.include_router(router)
 
 
@@ -81,12 +102,3 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "healthy"}
-
-
-@app.get("/metrics", include_in_schema=False)
-def prometheus_metrics():
-    payload, content_type = get_prometheus_metrics()
-    return Response(
-        content=payload,
-        headers={"Content-Type": content_type},
-    )
