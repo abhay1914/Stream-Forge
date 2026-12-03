@@ -3,13 +3,7 @@ import {
   Cpu, 
   Database, 
   Terminal, 
-  AlertTriangle, 
-  RefreshCw, 
-  Layers, 
-  Clock, 
-  Search,
-  CheckCircle2,
-  HardDrive
+  Search
 } from 'lucide-react';
 import { PythonWorker } from '../types';
 
