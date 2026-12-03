@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Terminal, ShieldAlert, CheckCircle, RefreshCw, Filter, Trash2, ArrowDownCircle } from 'lucide-react';
+import { Terminal, Trash2 } from 'lucide-react';
 import { RebalanceEvent } from '../types';
 
 interface EventLogStreamProps {
@@ -47,6 +47,7 @@ export const EventLogStream: React.FC<EventLogStreamProps> = ({
             className="bg-slate-950 border border-slate-800 text-slate-300 rounded-lg px-2 py-1 focus:outline-none"
           >
             <option value="ALL">All Event Types</option>
+            <option value="TEMP_EXCURSION">Temp Excursions</option>
             <option value="WORKER_CRASH">Worker Crashes</option>
             <option value="REBALANCE_TRIGGER">Rebalances</option>
             <option value="ROCKSDB_RESTORE">RocksDB State Replays</option>
@@ -72,9 +73,9 @@ export const EventLogStream: React.FC<EventLogStreamProps> = ({
         ) : (
           filteredEvents.map((evt) => {
             const isCrash = evt.type === 'WORKER_CRASH';
+            const isExcursion = evt.type === 'TEMP_EXCURSION';
             const isRestore = evt.type === 'ROCKSDB_RESTORE';
             const isRebalance = evt.type === 'REBALANCE_TRIGGER' || evt.type === 'PARTITION_ASSIGNED';
-            const isCheckpoint = evt.type === 'EOS_CHECKPOINT';
 
             return (
               <div
@@ -82,6 +83,8 @@ export const EventLogStream: React.FC<EventLogStreamProps> = ({
                 className={`p-2 rounded border transition-all flex items-start space-x-2.5 ${
                   isCrash
                     ? 'bg-rose-950/30 border-rose-600/50 text-rose-200'
+                    : isExcursion
+                    ? 'bg-orange-950/35 border-orange-500/50 text-orange-100'
                     : isRestore
                     ? 'bg-purple-950/30 border-purple-500/50 text-purple-200'
                     : isRebalance
@@ -99,6 +102,8 @@ export const EventLogStream: React.FC<EventLogStreamProps> = ({
                   className={`text-[9px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${
                     isCrash
                       ? 'bg-rose-900 text-rose-300'
+                      : isExcursion
+                      ? 'bg-orange-900 text-orange-200'
                       : isRestore
                       ? 'bg-purple-900 text-purple-300'
                       : isRebalance
