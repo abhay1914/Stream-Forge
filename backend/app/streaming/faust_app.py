@@ -1,14 +1,16 @@
-﻿import hashlib
+import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+from time import perf_counter
 
 import faust
 from pydantic import ValidationError
 
+from backend.app.engine.prometheus_metrics import record_faust_event
+from backend.app.storage.changelog import CHANGELOG_TOPIC, build_changelog_record
 from backend.app.storage.state_store import RocksDBStateStore
-from backend.app.storage.kafka_state_changelog import KafkaStateChangelog
 from backend.app.storage.kafka_outbox import KafkaOutbox
 from backend.app.streaming.transforms import transform_temperature_event
 from backend.app.streaming.event_time_windows import EventTimeWindowAggregator
@@ -16,16 +18,6 @@ from backend.app.streaming.event_time_windows import EventTimeWindowAggregator
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("streamforge.faust")
-
-KAFKA_BOOTSTRAP_SERVERS = os.getenv(
-    "STREAMFORGE_KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
-)
-STATE_CHANGELOG_TOPIC = os.getenv(
-    "STREAMFORGE_STATE_CHANGELOG_TOPIC", "streamforge-state-changelog"
-)
-SNAPSHOT_INTERVAL_SECONDS = float(
-    os.getenv("STREAMFORGE_SNAPSHOT_INTERVAL_SECONDS", "60")
-)
 
 STATE_DIR = Path(
     os.getenv(
@@ -37,43 +29,21 @@ STATE_DIR = Path(
 state_store = None
 window_aggregator = None
 kafka_outbox = None
-state_changelog = None
 
 
 def initialize_state() -> None:
-    """Initialize RocksDB and recover a valid snapshot if local state is empty."""
+    """Initialize RocksDB, outbox and persistent window state."""
 
-    global state_store, window_aggregator, kafka_outbox, state_changelog
+    global state_store, window_aggregator, kafka_outbox
 
     if state_store is not None:
         return
 
     logger.info("Opening RocksDB state store: %s", STATE_DIR)
+
     state_store = RocksDBStateStore(STATE_DIR)
 
     try:
-        state_changelog = KafkaStateChangelog(
-            bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-            topic=STATE_CHANGELOG_TOPIC,
-        )
-
-        local_records = state_store.export_all()
-
-        if not local_records:
-            snapshot = state_changelog.load_latest_snapshot()
-
-            if snapshot is not None:
-                try:
-                    EventTimeWindowAggregator.validate_persisted_state(snapshot)
-                except (TypeError, ValueError) as exc:
-                    logger.warning("Skipping invalid Kafka state snapshot: %s", exc)
-                else:
-                    state_store.replace_all(snapshot)
-                    logger.info(
-                        "Restored RocksDB from Kafka snapshot with %s records",
-                        len(snapshot),
-                    )
-
         kafka_outbox = KafkaOutbox(state_store)
 
         window_aggregator = EventTimeWindowAggregator(
@@ -83,47 +53,36 @@ def initialize_state() -> None:
         )
 
     except Exception:
-        if state_changelog is not None:
-            try:
-                state_changelog.close()
-            except Exception:
-                logger.exception("Failed to close changelog after initialization error")
-
         state_store.close()
         state_store = None
-        state_changelog = None
         kafka_outbox = None
         window_aggregator = None
         raise
 
     logger.info(
-        "Persistent state initialized. Pending outbox messages: %s",
+        "Persistent state restored. Pending outbox messages: %s",
         kafka_outbox.pending_count(),
     )
 
 
 async def close_state() -> None:
-    """Flush the changelog and close persistent state during shutdown."""
+    """Close persistent state during graceful shutdown."""
 
-    global state_store, window_aggregator, kafka_outbox, state_changelog
+    global state_store, window_aggregator, kafka_outbox
 
-    try:
-        if state_changelog is not None:
-            state_changelog.close()
-    finally:
-        if state_store is not None:
-            logger.info("Closing RocksDB state store")
-            state_store.close()
+    if state_store is not None:
+        logger.info("Closing RocksDB state store")
+
+        state_store.close()
 
         state_store = None
         window_aggregator = None
         kafka_outbox = None
-        state_changelog = None
 
 
 app = faust.App(
     "streamforge-week2-processor",
-    broker=f"kafka://{KAFKA_BOOTSTRAP_SERVERS}",
+    broker="kafka://localhost:9092",
     key_serializer="raw",
     value_serializer="json",
     consumer_auto_offset_reset="latest",
@@ -163,6 +122,12 @@ late_events_topic = app.topic(
     value_serializer="json",
 )
 
+changelog_topic = app.topic(
+    CHANGELOG_TOPIC,
+    key_type=str,
+    value_serializer="json",
+)
+
 
 # Map persisted outbox topic names to Faust topics.
 
@@ -171,12 +136,14 @@ OUTPUT_TOPICS = {
     "temperature-events-dead-letter": dead_letter_topic,
     "temperature-windows-5m": window_topic,
     "temperature-events-late": late_events_topic,
+    CHANGELOG_TOPIC: changelog_topic,
 }
 
 
 def build_outbox_messages(
     transformed: dict,
     result: dict,
+    truck_state: dict | None = None,
 ) -> list[dict]:
     """Build deterministic outgoing messages for an event."""
 
@@ -216,6 +183,16 @@ def build_outbox_messages(
                     "key": window_result["truck_id"],
                     "value": window_result,
                 }
+            )
+
+        if truck_state is not None:
+            messages.append(
+                build_changelog_record(
+                    event_id=event_id,
+                    truck_id=truck_id,
+                    truck_windows=truck_state["windows"],
+                    watermark=truck_state["watermark"],
+                )
             )
 
     return messages
@@ -268,37 +245,6 @@ async def publish_pending_messages() -> None:
             break
 
 
-@app.timer(interval=SNAPSHOT_INTERVAL_SECONDS)
-async def state_snapshot_timer():
-    """Periodically publish a complete persisted state snapshot."""
-
-    try:
-        initialize_state()
-
-        records = state_store.export_all()
-        required_keys = {
-            EventTimeWindowAggregator.WINDOWS_KEY,
-            EventTimeWindowAggregator.WATERMARKS_KEY,
-            EventTimeWindowAggregator.SEEN_IDS_KEY,
-        }
-
-        if not required_keys.issubset(records):
-            logger.debug("Skipping snapshot: aggregator state not persisted yet")
-            return
-
-        envelope = state_changelog.publish_snapshot(records)
-
-        logger.info(
-            "Published Kafka state snapshot id=%s sequence=%s records=%s",
-            envelope["snapshot_id"],
-            envelope["sequence"],
-            len(records),
-        )
-
-    except Exception:
-        logger.exception("Kafka state snapshot timer failed")
-
-
 @app.timer(interval=1.0)
 async def outbox_delivery_timer():
     """Periodically recover and publish pending Kafka messages."""
@@ -315,6 +261,7 @@ async def outbox_delivery_timer():
 async def process_temperature_events(events):
 
     async for payload in events:
+        started_at = perf_counter()
 
         try:
             transformed = transform_temperature_event(payload)
@@ -353,6 +300,10 @@ async def process_temperature_events(events):
             raise
 
         if transformed is None:
+            record_faust_event(
+                status="filtered",
+                latency_seconds=perf_counter() - started_at,
+            )
             logger.info(
                 "Filtered event with non-positive temperature: %s",
                 payload.get("event_id"),
@@ -361,8 +312,8 @@ async def process_temperature_events(events):
 
         initialize_state()
 
-        # Prepare outbox records and commit them in the same RocksDB
-        # transaction as the aggregator state.
+        # Prepare outbox records (including RocksDB changelog backup) and commit
+        # them in the same RocksDB transaction as the aggregator state.
         result = window_aggregator.process(
             transformed,
             extra_puts_factory=lambda processing_result: (
@@ -370,10 +321,15 @@ async def process_temperature_events(events):
                     build_outbox_messages(
                         transformed,
                         processing_result,
+                        truck_state=window_aggregator.export_truck_state(
+                            transformed["truck_id"]
+                        ),
                     )
                 )
             ),
         )
+
+        elapsed_seconds = perf_counter() - started_at
 
         if result["status"] == "duplicate":
             logger.info(
@@ -383,6 +339,10 @@ async def process_temperature_events(events):
             continue
 
         if result["status"] == "late":
+            record_faust_event(
+                status="late",
+                latency_seconds=elapsed_seconds,
+            )
             logger.warning(
                 "Late event=%s truck=%s watermark=%s",
                 transformed["event_id"],
@@ -390,6 +350,12 @@ async def process_temperature_events(events):
                 result["watermark"],
             )
             continue
+
+        record_faust_event(
+            status="accepted",
+            finalized_window_count=len(result["finalized_windows"]),
+            latency_seconds=elapsed_seconds,
+        )
 
         for window_result in result["finalized_windows"]:
             logger.info(
