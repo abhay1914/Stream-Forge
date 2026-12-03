@@ -74,7 +74,7 @@ export interface SystemMetrics {
 export interface RebalanceEvent {
   id: string;
   timestamp: string;
-  type: 'WORKER_CRASH' | 'REBALANCE_TRIGGER' | 'PARTITION_REVOKED' | 'PARTITION_ASSIGNED' | 'ROCKSDB_RESTORE' | 'EOS_CHECKPOINT';
+  type: 'WORKER_CRASH' | 'REBALANCE_TRIGGER' | 'PARTITION_REVOKED' | 'PARTITION_ASSIGNED' | 'ROCKSDB_RESTORE' | 'EOS_CHECKPOINT' | 'TEMP_EXCURSION';
   sourceWorker: string;
   targetWorker?: string;
   partitionId?: number;
@@ -82,37 +82,5 @@ export interface RebalanceEvent {
   durationMs?: number;
 }
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
-
-export interface ApiEndpoint {
-  id: string;
-  name: string;
-  method: HttpMethod;
-  path: string;
-  category: 'Telemetry Ingestion' | 'Interactive Queries' | 'Cluster Health' | 'RocksDB State';
-  description: string;
-  pythonDocstring: string;
-  queryParams?: { key: string; defaultValue: string; description: string }[];
-  pathParams?: { key: string; defaultValue: string; description: string; options?: string[] }[];
-  defaultBody?: string;
-  tags: string[];
-}
-
-export interface ApiExecutionResult {
-  status: number;
-  statusText: string;
-  durationMs: number;
-  headers: Record<string, string>;
-  data: any;
-  requestUrl: string;
-  method: HttpMethod;
-  requestBody?: any;
-  timestamp: string;
-  routingHop?: {
-    gatewayNode: string;
-    resolvedPartition: number;
-    targetWorkerNode: string;
-    rocksDbAccess: string;
-  };
-}
-
+// Re-export stream.ts types for seamless compatibility
+export * from './types/stream';
