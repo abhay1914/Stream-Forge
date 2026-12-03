@@ -1,4 +1,4 @@
-﻿from collections import defaultdict
+from collections import defaultdict
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -48,87 +48,6 @@ class EventTimeWindowAggregator:
             return value.replace(tzinfo=timezone.utc)
 
         return value.astimezone(timezone.utc)
-
-    @classmethod
-    def validate_persisted_state(cls, records: dict[str, Any]) -> None:
-        """Validate persisted aggregator state before restoring a snapshot."""
-        required = {cls.WINDOWS_KEY, cls.WATERMARKS_KEY, cls.SEEN_IDS_KEY}
-
-        if not isinstance(records, dict) or not required.issubset(records):
-            raise ValueError("Snapshot is missing required aggregator state")
-
-        windows = records[cls.WINDOWS_KEY]
-        watermarks = records[cls.WATERMARKS_KEY]
-        seen_ids = records[cls.SEEN_IDS_KEY]
-
-        if not isinstance(windows, dict):
-            raise ValueError("Invalid aggregator windows")
-        if not isinstance(watermarks, dict):
-            raise ValueError("Invalid aggregator watermarks")
-        if not isinstance(seen_ids, list):
-            raise ValueError("Invalid aggregator seen IDs")
-
-        if any(not isinstance(item, str) or not item for item in seen_ids):
-            raise ValueError("Invalid event ID in seen IDs")
-        if len(seen_ids) != len(set(seen_ids)):
-            raise ValueError("Duplicate event IDs in seen IDs")
-
-        seen_id_set = set(seen_ids)
-
-        for truck_id, truck_windows in windows.items():
-            if not isinstance(truck_id, str) or not truck_id:
-                raise ValueError("Invalid truck ID in windows")
-            if not isinstance(truck_windows, dict):
-                raise ValueError("Invalid truck windows")
-
-            for start, events in truck_windows.items():
-                if not isinstance(start, str):
-                    raise ValueError("Invalid window timestamp")
-                try:
-                    cls._normalize_timestamp(start)
-                except (TypeError, ValueError, OverflowError) as exc:
-                    raise ValueError("Invalid window timestamp") from exc
-
-                if not isinstance(events, dict) or not events:
-                    raise ValueError("Invalid window events")
-
-                for event_id, event in events.items():
-                    if not isinstance(event_id, str) or not event_id:
-                        raise ValueError("Invalid event ID in window")
-                    if not isinstance(event, dict):
-                        raise ValueError("Invalid event record")
-                    if event.get("event_id") != event_id:
-                        raise ValueError("Window event ID does not match its key")
-                    if event.get("truck_id") != truck_id:
-                        raise ValueError("Window event truck ID does not match")
-                    if event_id not in seen_id_set:
-                        raise ValueError("Window event is missing from seen IDs")
-
-                    temperature = event.get("temperature")
-                    if (
-                        isinstance(temperature, bool)
-                        or not isinstance(temperature, (int, float))
-                        or not 0 < temperature <= 100
-                    ):
-                        raise ValueError("Invalid event temperature")
-
-                    timestamp = event.get("timestamp")
-                    if not isinstance(timestamp, str):
-                        raise ValueError("Invalid event timestamp")
-                    try:
-                        cls._normalize_timestamp(timestamp)
-                    except (TypeError, ValueError, OverflowError) as exc:
-                        raise ValueError("Invalid event timestamp") from exc
-
-        for truck_id, timestamp in watermarks.items():
-            if not isinstance(truck_id, str) or not truck_id:
-                raise ValueError("Invalid truck ID in watermarks")
-            if not isinstance(timestamp, str):
-                raise ValueError("Invalid watermark timestamp")
-            try:
-                cls._normalize_timestamp(timestamp)
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError("Invalid watermark timestamp") from exc
 
     def _get_window_start(self, timestamp):
         window_seconds = self.window.total_seconds()
@@ -216,6 +135,18 @@ class EventTimeWindowAggregator:
 
         self.state_store.write_batch(puts=puts)
 
+    def export_truck_state(self, truck_id: str) -> dict[str, Any]:
+        """Return JSON-serializable active windows and watermark for one truck."""
+        truck_windows = {
+            start.isoformat(): events
+            for start, events in self._windows.get(truck_id, {}).items()
+        }
+        watermark = self._max_event_time.get(truck_id)
+        return {
+            "windows": truck_windows,
+            "watermark": watermark.isoformat() if watermark is not None else None,
+        }
+
     def process(
         self,
         event: dict,
@@ -252,21 +183,10 @@ class EventTimeWindowAggregator:
                     "finalized_windows": [],
                 }
 
-                # Persist late-event deduplication and outbox records
-                # together so retries cannot emit the same late event again.
-                previous_seen_ids = self._seen_ids.copy()
-                self._seen_ids.add(event_id)
-
-                try:
-                    extra_puts = (
-                        extra_puts_factory(late_result)
-                        if extra_puts_factory
-                        else None
-                    )
-                    self._persist_state(extra_puts=extra_puts)
-                except Exception:
-                    self._seen_ids = previous_seen_ids
-                    raise
+                if extra_puts_factory and self.state_store is not None:
+                    extra_puts = extra_puts_factory(late_result)
+                    if extra_puts:
+                        self.state_store.write_batch(puts=extra_puts)
 
                 return late_result
 
