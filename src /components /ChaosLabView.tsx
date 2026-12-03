@@ -32,13 +32,7 @@ export const ChaosLabView: React.FC<ChaosLabViewProps> = ({
       <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/30 rounded">
-                Week 3 Core Experiment
-              </span>
-              <span className="text-xs text-slate-400">·</span>
-              <span className="text-xs font-medium text-slate-300">Fault Tolerance & RocksDB State Restoration</span>
-            </div>
+            
             <h2 className="text-lg font-bold text-white mt-1">
               Automated Partition Rebalance & Stateful Changelog Replay
             </h2>
