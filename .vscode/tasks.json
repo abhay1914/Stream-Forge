@@ -1,0 +1,78 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Frontend: Dev Server (Vite)",
+      "type": "shell",
+      "command": "npm run dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Frontend: Typecheck (tsc)",
+      "type": "shell",
+      "command": "npm run lint",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "Backend: FastAPI Server",
+      "type": "shell",
+      "command": "uvicorn backend.app.main:app --reload --port 8000",
+      "options": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: Faust Worker",
+      "type": "shell",
+      "command": "faust -A backend.app.streaming.faust_app worker -l info",
+      "options": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Tests: Run Pytest",
+      "type": "shell",
+      "command": "pytest",
+      "options": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}"
+        }
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Infra: Start Local Kafka & Prometheus (Docker)",
+      "type": "shell",
+      "command": "docker compose up -d",
+      "problemMatcher": []
+    },
+    {
+      "label": "Audit: Run 100k Throughput Benchmark",
+      "type": "shell",
+      "command": "python simulator/throughput_benchmark.py --events 200000 --partitions 20",
+      "options": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}"
+        }
+      },
+      "problemMatcher": []
+    }
+  ]
+}
