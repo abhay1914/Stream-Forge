@@ -5,12 +5,7 @@ import {
   AlertTriangle, 
   CheckCircle, 
   Search, 
-  Filter, 
-  Clock, 
-  TrendingUp, 
-  Flame,
-  Snowflake,
-  ShieldAlert
+  Snowflake
 } from 'lucide-react';
 import { TruckTelemetry } from '../types';
 
@@ -149,7 +144,7 @@ export const FleetMonitor: React.FC<FleetMonitorProps> = ({
                       <Truck className="w-3.5 h-3.5 text-sky-400" />
                       {truck.truckId}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-sans truncate max-w-[150px]">
+                    <div className="text-[10px] text-slate-400 font-sans truncate max-w-37.5">
                       {truck.route}
                     </div>
                   </td>
@@ -240,4 +235,3 @@ export const FleetMonitor: React.FC<FleetMonitorProps> = ({
     </div>
   );
 };
-
