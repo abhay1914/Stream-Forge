@@ -6,7 +6,6 @@ import {
   ShieldCheck, 
   Flame, 
   RefreshCw, 
-  Code, 
   AlertTriangle,
   Zap,
   Radio
@@ -19,7 +18,6 @@ interface HeaderProps {
   onReviveAll: () => void;
   onSpikeTraffic: () => void;
   onTriggerColdChainExcursion: () => void;
-  onOpenCodeModal: () => void;
   isWorker4Crashed: boolean;
   isTrafficSpiked: boolean;
 }
@@ -30,7 +28,6 @@ export const Header: React.FC<HeaderProps> = ({
   onReviveAll,
   onSpikeTraffic,
   onTriggerColdChainExcursion,
-  onOpenCodeModal,
   isWorker4Crashed,
   isTrafficSpiked,
 }) => {
@@ -40,7 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         {/* Left: Branding & Core Architecture */}
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-indigo-600 p-0.5 shadow-lg shadow-orange-500/20 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-linear-to-tr from-amber-500 via-orange-500 to-indigo-600 p-0.5 shadow-lg shadow-orange-500/20 flex items-center justify-center">
             <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
               <Flame className="w-5 h-5 text-orange-400" />
             </div>
@@ -49,9 +46,6 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center space-x-2">
               <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
                 StreamForge
-                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/30">
-                  Python Faust + RocksDB
-                </span>
               </h1>
             </div>
             <p className="text-xs text-slate-400">
@@ -106,16 +100,6 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Radio className="w-3.5 h-3.5 text-sky-400" />
             <span>Simulate Temp Excursion</span>
-          </button>
-
-          {/* View Python Code */}
-          <button
-            id="btn-view-python-code"
-            onClick={onOpenCodeModal}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-xs font-medium transition-all"
-          >
-            <Code className="w-3.5 h-3.5 text-indigo-400" />
-            <span>View Python Code</span>
           </button>
         </div>
       </div>
