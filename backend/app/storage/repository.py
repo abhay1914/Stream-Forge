@@ -310,3 +310,82 @@ class EventRepository:
         counts["total"] = sum(counts.values())
         return counts
 
+    def get_truck_summaries(self, limit=50, window_minutes=5):
+        """Return latest temperature and 5-minute window stats per truck."""
+        if limit <= 0:
+            return []
+
+        with self._connect() as connection:
+            latest_rows = connection.execute(
+                """
+                SELECT
+                    te.truck_id,
+                    te.temperature AS current_temperature,
+                    te.timestamp AS latest_timestamp
+                FROM temperature_events te
+                INNER JOIN (
+                    SELECT truck_id, MAX(timestamp) AS max_ts
+                    FROM temperature_events
+                    GROUP BY truck_id
+                ) latest
+                    ON te.truck_id = latest.truck_id
+                   AND te.timestamp = latest.max_ts
+                GROUP BY te.truck_id
+                ORDER BY te.timestamp DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+
+            summaries = []
+            for row in latest_rows:
+                latest_ts = self._normalize_timestamp(
+                    datetime.fromisoformat(row["latest_timestamp"])
+                )
+                cutoff = latest_ts - timedelta(minutes=window_minutes)
+                agg = connection.execute(
+                    """
+                    SELECT
+                        AVG(temperature) AS average_temperature,
+                        MIN(temperature) AS min_temperature,
+                        MAX(temperature) AS max_temperature,
+                        COUNT(*) AS reading_count
+                    FROM temperature_events
+                    WHERE truck_id = ?
+                      AND timestamp >= ?
+                      AND timestamp <= ?
+                    """,
+                    (
+                        row["truck_id"],
+                        cutoff.isoformat(),
+                        latest_ts.isoformat(),
+                    ),
+                ).fetchone()
+
+                summaries.append(
+                    {
+                        "truck_id": row["truck_id"],
+                        "current_temperature": round(
+                            row["current_temperature"], 2
+                        ),
+                        "average_temperature": (
+                            round(agg["average_temperature"], 2)
+                            if agg["average_temperature"] is not None
+                            else round(row["current_temperature"], 2)
+                        ),
+                        "min_temperature": (
+                            round(agg["min_temperature"], 2)
+                            if agg["min_temperature"] is not None
+                            else round(row["current_temperature"], 2)
+                        ),
+                        "max_temperature": (
+                            round(agg["max_temperature"], 2)
+                            if agg["max_temperature"] is not None
+                            else round(row["current_temperature"], 2)
+                        ),
+                        "reading_count": agg["reading_count"],
+                        "latest_timestamp": latest_ts.isoformat(),
+                    }
+                )
+
+        return summaries
