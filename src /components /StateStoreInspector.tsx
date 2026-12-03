@@ -1,15 +1,11 @@
 import React, { useState } from 'react';
 import { 
   Database, 
-  Layers, 
   HardDrive, 
-  FileText, 
   CheckCircle2, 
   ShieldCheck, 
   Zap, 
-  Clock, 
-  Search,
-  BookOpen
+  Search
 } from 'lucide-react';
 import { PythonWorker, TruckTelemetry } from '../types';
 
