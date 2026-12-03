@@ -1,20 +1,13 @@
-
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.env
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Editors and operating systems
-.vscode/
-.idea/
+node_modules/
+build/
+dist/
+coverage/
 .DS_Store
-Thumbs.db
-
-data/*.db
+*.log
+.env*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
