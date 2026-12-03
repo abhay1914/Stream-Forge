@@ -1,0 +1,74 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "FastAPI Backend (Uvicorn)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "backend.app.main:app",
+        "--reload",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "jinja": false
+    },
+    {
+      "name": "Faust Stream Worker",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "faust",
+      "args": [
+        "-A",
+        "backend.app.streaming.faust_app",
+        "worker",
+        "-l",
+        "info"
+      ],
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      }
+    },
+    {
+      "name": "Kafka Consumer",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "backend.app.kafka.consumer",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      }
+    },
+    {
+      "name": "Truck Simulator",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "simulator.truck_simulator",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      }
+    },
+    {
+      "name": "High-Volume Simulator (10k events)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "simulator.high_volume_simulator",
+      "args": ["--events", "10000", "--trucks", "50000"],
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      }
+    },
+    {
+      "name": "Frontend (Chrome @ :3000)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:3000",
+      "webRoot": "${workspaceFolder}/src"
+    }
+  ]
+}
