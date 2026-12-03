@@ -1,12 +1,19 @@
+
 import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app.api import routes as api_routes
 from backend.app.api.routes import router
+from backend.app.engine.prometheus_metrics import (
+    record_worker_batch,
+    render_prometheus_metrics,
+    sync_queue_gauges,
+)
 from backend.app.engine.worker import EventWorker
 from backend.app.storage.repository import EventRepository
 
@@ -45,7 +52,10 @@ async def background_worker():
             )
 
             if result["found"] > 0:
+                record_worker_batch(result)
                 logger.info("Background worker result: %s", result)
+
+            sync_queue_gauges(repository.get_event_status_counts())
 
         except asyncio.CancelledError:
             raise
@@ -102,3 +112,11 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "healthy"}
+
+
+@app.get("/metrics")
+def prometheus_metrics():
+    """Expose Prometheus time-series metrics for scraping."""
+    sync_queue_gauges(api_routes.repository.get_event_status_counts())
+    payload, content_type = render_prometheus_metrics()
+    return Response(content=payload, media_type=content_type)
